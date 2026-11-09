@@ -1,0 +1,3 @@
+﻿"Region","Country","Name","Type","Website","Language","Notes"
+"Latin America","Brazil","SENAPPEN - Secretaria Nacional de Politicas Penais (new name of DEPEN since 2023)","Criminal justice","https://www.gov.br/senappen/pt-br","Portuguese","Added 21 Oct 2026: the Step 1 list has the old DEPEN address (gov.br/depen), so the SENAPPEN documents were searched on the whole of gov.br"
+"Caribbean","Dominican Republic","Consejo Nacional de Drogas (National Drug Council)","National drug agency","https://www.consejodedrogasrd.gob.do","Spanish","Added 5 Nov 2026: in Step 1 this was listed as the Ministry of Health; the ministry is now msp.gob.do (website_list_fixes.xlsx), and the Drug Council is kept here as its own website."
