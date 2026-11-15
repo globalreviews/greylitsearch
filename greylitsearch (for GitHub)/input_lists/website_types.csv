@@ -1,7 +1,0 @@
-﻿"type_contains","word_list","notes"
-"justice","health","Websites whose Type contains 'justice' (e.g. Criminal justice) are searched with the health words"
-"correction","health","e.g. Department of Corrections"
-"prison","health","e.g. Prison service"
-"penitent","health","e.g. Penitentiary administration"
-"bjs","health","Bureau of Justice Statistics"
-"*","carceral","Every other website (ministries of health, health agencies, NGOs, UN bodies) is searched with the prison words"
