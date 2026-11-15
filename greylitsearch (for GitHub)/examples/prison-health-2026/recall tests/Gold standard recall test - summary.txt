@@ -1,0 +1,13 @@
+Gold-standard recall test, 2026-10-15 18:58 (Serper)
+Credits spent this run: 0 (searches already saved are free)
+
+Gold standard (21 documents, from the check document of 23 Sep 2026) (21 documents)
+   Method search alone:  Recall@10 11/21 (52%)   Recall@50 14/21 (67%)   Recall@100 15/21 (71%)
+   Found at all (with narrowing words if needed): 15/21 (71%)
+   Possibly outdated:  newer edition found 4   likely (old and not found) 1   to check 9
+
+Method search alone (no narrowing words), top 100:
+   The document itself:                         15/21
+   The updated gold standard (document OR origin page): 17/21
+
+Settings: DEPTH 100, STEP_B_DEPTH 100, STEP_B_FOR none, USE_COUNTRY_SETTING FALSE
