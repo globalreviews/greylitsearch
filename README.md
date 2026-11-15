@@ -16,15 +16,15 @@ Click the green **Code** button above, then **Download ZIP**. Unzip it into a fo
 
 | Step | What you do | Where |
 |---|---|---|
+| 0. Set up | Download the toolkit, install R and RStudio, save your search service key, run the check (once per computer) | GitHub, `.Renviron`, `1_check_setup.R` |
 | 1. Plan | Write your two word lists and which website type gets which list | `input_lists/english_search_terms.csv`, `core_terms_to_translate.csv`, `website_types.csv` |
 | 2. Websites | Fill in the websites to search (and any documents you already know) | `templates/Master file template.xlsx` |
-| 3. Set up | Install R and RStudio, save your search service key, change 3 settings, run the check | `.Renviron`, `0_settings_for_this_update.R`, `1_check_setup.R` |
+| 3. Update settings | Change the 3 settings: update name, your name, starting master file | `0_settings_for_this_update.R` |
 | 4. Translate | Run the translation, then check the words marked "check" | `2_translate_search_terms.R`, `input_lists/translated_search_terms.csv` |
 | 5. Test | (Optional) See whether known documents are found | `4_full_recall_test.R` |
 | 6. Search | Dry run → 5 websites → all | `5_search_all_countries.R` |
-| 7. Screen | Fill in Relevant? (Y/N) in the results spreadsheet | `results/<update>/… - results.xlsx` |
-| 8. Record | Log each relevant document and save it as a PDF | `results/<update>/Search_log_<update>.csv` |
-| 9. Master file | Make the starting point of the next update | `6_build_master.R` |
+| 7. Screen and record | Fill in Relevant? (Y/N); for each Y, fill in Saved file name, Year of data and Topics, and save it as a PDF | `results/<update>/… - results.xlsx` |
+| 8. Master file | Make the starting point of the next update | `6_build_master.R` |
 
 ### Your search service key (Step 3)
 

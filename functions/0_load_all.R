@@ -30,7 +30,7 @@ library(jsonlite)
 
 # ---- 3. Folder names (all relative to the toolkit folder) -----------------------------
 # Everything the scripts make goes into results/<update name>/ (one folder per update):
-#   results/<update>/                the results spreadsheet, search log, master file
+#   results/<update>/                the results spreadsheet, master file
 #   results/<update>/recall tests/   the recall tests (scripts 3 and 4)
 STEP4_FOLDER <- file.path("results", UPDATE_NAME)
 STEP3_FOLDER <- file.path("results", UPDATE_NAME, "recall tests")
@@ -38,9 +38,14 @@ STEP3_FOLDER <- file.path("results", UPDATE_NAME, "recall tests")
 STEP1_FOLDER <- file.path("examples", "prison-health-2026", "step1_starting_lists")
 INPUT_FOLDER <- "input_lists"
 
-# The files people fill in by hand during the update (in results/<update>/)
-SEARCH_LOG_FILE <- file.path(STEP4_FOLDER, paste0("Search_log_", UPDATE_NAME, ".csv"))
+# The file people fill in by hand if they also take numbers from the documents (in results/<update>/)
 STATS_FILE      <- file.path(STEP4_FOLDER, paste0("Extracted_stats_", UPDATE_NAME, ".csv"))
+
+# The results spreadsheet people screen in (Step 7): the copy sorted by AI if there is one,
+# otherwise the one script 5 makes. Script 6 adds every result marked Y to the master file.
+RESULTS_FILE   <- file.path(STEP4_FOLDER, paste0("All countries search ", UPDATE_NAME, " - results.xlsx"))
+AI_SORTED_FILE <- file.path(STEP4_FOLDER, paste0("All countries search ", UPDATE_NAME, " (AI screened).xlsx"))
+SCREENING_FILE <- if (file.exists(AI_SORTED_FILE)) AI_SORTED_FILE else RESULTS_FILE
 
 # Every reply Serper sends is saved here, one folder per update. Before searching, the code
 # looks here first: a search already done THIS update costs nothing. A new update gets a new

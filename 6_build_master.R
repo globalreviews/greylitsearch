@@ -9,8 +9,10 @@
 #    - where this update started (Step 1 in 2026, else the previous master file)
 #    - the full recall test (script 4): which known documents were found again, moved to
 #      another website, not found, or replaced by a newer edition
-#    - the screening log (Search_log_<name>.csv): the new documents found by script 5
-#    - the extracted numbers (Extracted_stats_<name>.csv), if any
+#    - the results spreadsheet of script 5: every result marked Y in 'Relevant? (Y/N)'
+#      (the copy sorted by AI if there is one)
+#    - numbers taken from the documents (Extracted_stats_<name>.csv), only if someone made that
+#      file: it is not one of the standard steps, and the Stats tab is only added when it has rows
 #
 #  The tabs: README, Websites, All documents (the list the next update reads), three
 #  reading views made from it (Still online, No longer found, New and updated), Stats and
@@ -149,44 +151,51 @@ if (file.exists(RECALL_FILE)) {
 documents <- rbind(documents, new_editions[!new_editions$key %in% documents$key, ])
 
 
-# ---- 4. Documents: the new ones from the all-countries search (screening screened) --------------
-if (file.exists(SEARCH_LOG_FILE)) {
-  screened <- read_csv_text(SEARCH_LOG_FILE)
-  screened <- screened[nzchar(trimws(screened$`Document title`)), ]
-  link <- ifelse(nzchar(web_link(screened$`Link (web page)`)), web_link(screened$`Link (web page)`), web_link(screened$`Link (PDF)`))
+# ---- 4. Documents: the new ones from the all-countries search (marked Y while screening) --
+screened <- read_screened_results()      # the rows marked Y in 'Relevant? (Y/N)'
+if (nrow(screened) > 0) {
+  link    <- web_link(screened$Link)
   website <- vapply(link, website_of, character(1), USE.NAMES = FALSE)
-  website <- ifelse(nzchar(website), website, screened$Website)
-  key <- doc_key_of(link, website, screened$`Document title`)
+  website <- ifelse(nzchar(website), website, sub("^.*\\((.*)\\)\\s*$", "\\1", screened$Website))
+  title   <- ifelse(nzchar(trimws(screened$Title)), trimws(screened$Title), link)
+  saved   <- screened$`Saved file name`
+  key     <- doc_key_of(link, website, title)
 
   # already in the list: note that the all-countries search found it too
   known_row <- match(key, documents$key)
   for (i in which(!is.na(known_row))) {
     k <- known_row[i]
-    documents$`Found by`[k] <- if (nzchar(documents$`Found by`[k]))
-      paste(documents$`Found by`[k], "+ all-countries search") else "All-countries search (script 5)"
-    if (nzchar(screened$`Saved file name`[i])) documents$`PDF saved?`[k] <- "Y"
+    if (!grepl("all-countries search", documents$`Found by`[k], ignore.case = TRUE))
+      documents$`Found by`[k] <- if (nzchar(documents$`Found by`[k]))
+        paste(documents$`Found by`[k], "+ all-countries search") else "All-countries search (script 5)"
+    if (nzchar(saved[i])) documents$`PDF saved?`[k] <- "Y"
   }
 
-  # new: add a row (unless the screened says 'already have')
-  is_new <- is.na(known_row) & !duplicated(key) &
-            !grepl("^already", tolower(trimws(screened$`New, newer edition, or already have?`)))
-  screened <- screened[is_new, ]; link <- link[is_new]; website <- website[is_new]; key <- key[is_new]
+  # new: one row per document (the same document can be found by several searches)
+  is_new <- is.na(known_row) & !duplicated(key)
+  n_known <- length(unique(known_row[!is.na(known_row)]))
+  screened <- screened[is_new, ]; link <- link[is_new]; website <- website[is_new]
+  title <- title[is_new]; saved <- saved[is_new]; key <- key[is_new]
   n <- nrow(screened)
+  data_year <- trimws(screened$`Year of data (most recent)`)
   new_docs <- empty_documents(n)
-  new_docs$Country <- screened$Country; new_docs$Document <- screened$`Document title`; new_docs$Year <- screened$`Year of publication`
+  new_docs$Country <- screened$Country; new_docs$Document <- title
+  new_docs$Year <- screened$`Year (from title, link or snippet)`
   new_docs$`What it is about` <- screened$`Topics (HIV / HCV / HBV / TB / IDU / OAT / NSP / naloxone ...)`
-  new_docs$Link <- link; new_docs$Website <- website; new_docs$Organisation <- screened$Organisation
-  new_docs$Status <- ifelse(grepl("newer", tolower(screened$`New, newer edition, or already have?`)), STATUS_NEW_EDITION, STATUS_NEW)
+  new_docs$Link <- link; new_docs$Website <- website
+  new_docs$Organisation <- trimws(sub("\\s*\\(.*$", "", screened$Website))
+  new_docs$Status <- rep(STATUS_NEW, n)
   new_docs$`Found by` <- rep("All-countries search (script 5) + screening", n)
   new_docs$`In the list before this update?` <- rep("N", n)
   new_docs$`Known since` <- rep(update_name, n); new_docs$`Last checked` <- rep(update_name, n)
-  new_docs$`PDF saved?` <- ifelse(nzchar(screened$`Saved file name`), "Y", "")
-  new_docs$Notes <- screened$Notes
+  new_docs$`PDF saved?` <- ifelse(nzchar(saved), "Y", "")
+  new_docs$Notes <- trimws(paste(screened$Notes, ifelse(nzchar(data_year), paste0("Year of data: ", data_year, "."), "")))
   new_docs$key <- key
   documents <- rbind(documents, new_docs)
-  cat(sprintf("Screening screened: %d new document(s) added, %d already in the list.\n", n, sum(!is.na(known_row))))
+  cat(sprintf("Screening (%s): %d new document(s) added, %d already in the list.\n",
+              basename(SCREENING_FILE), n, n_known))
 } else {
-  cat("No screening screened yet (", basename(SEARCH_LOG_FILE), "): no new documents added.\n", sep = "")
+  cat("No results marked Y yet in '", basename(SCREENING_FILE), "': no new documents added.\n", sep = "")
 }
 
 
@@ -277,7 +286,7 @@ readme <- c(
   "NEW AND UPDATED   Reading view: documents new in this update - new documents and newer editions.",
   "                  The three views are rebuilt from 'All documents' each time: make changes in 'All documents'.",
   "",
-  "STATS             One row per number taken from a document, with its source file, link and page.",
+  "STATS             (only if numbers were taken from documents) one row per number, with its source.",
   "UPDATES           One row per update: who, when, what it started from, and the headline numbers.",
   "",
   "How an update runs: the technical report in docs/.")
@@ -307,7 +316,7 @@ add_tab(DOCUMENTS_TAB, documents)
 add_tab("Still online", still_online)
 add_tab("No longer found", no_longer)
 add_tab("New and updated", new_updated)
-add_tab("Stats", stats_tab)
+if (nrow(stats_tab) > 0) add_tab("Stats", stats_tab)   # only when numbers were added
 add_tab("Updates", updates)
 
 dir.create(STEP4_FOLDER, recursive = TRUE, showWarnings = FALSE)

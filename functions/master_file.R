@@ -175,12 +175,28 @@ known_documents <- function(sites, only_countries = c()) {
 
 # ---------------------------------------------------------------- the hand-filled files
 
-# The column headings of the two files people fill in during an update (in results/<update>/).
-SEARCH_LOG_COLUMNS <- c("Date found", "Found by (name)", "Region", "Country", "Website", "Organisation",
-  "Document title", "Link (web page)", "Link (PDF)", "Date accessed", "Saved file name", "Language",
-  "Year of publication", "Year of data (most recent)", "National or subnational", "Epi data? (Y/N)",
-  "Coverage data? (Y/N)", "Topics (HIV / HCV / HBV / TB / IDU / OAT / NSP / naloxone ...)",
-  "New, newer edition, or already have?", "Proposed appendix change (table and cell)", "Notes")
+# The extra columns people fill in while screening, next to 'Relevant? (Y/N)' and 'Notes' in the
+# results spreadsheet. Script 6 copies them into the master file. If a column is missing it is
+# simply left empty.
+SCREENING_EXTRA_COLUMNS <- c("Saved file name", "Year of data (most recent)",
+  "Topics (HIV / HCV / HBV / TB / IDU / OAT / NSP / naloxone ...)")
+
+# The rows of the results spreadsheet marked Y in 'Relevant? (Y/N)' (Y, y or Yes), as text.
+read_screened_results <- function(file = SCREENING_FILE) {
+  if (!file.exists(file)) return(data.frame())
+  t <- tryCatch(openxlsx::read.xlsx(file, sheet = "Results to screen", colNames = TRUE, check.names = FALSE,
+                                    sep.names = " ", skipEmptyRows = TRUE, skipEmptyCols = FALSE),
+                error = function(e) { message("Could not read ", basename(file), ": ", conditionMessage(e),
+                                              "\nClose it in Excel and run the script again."); NULL })
+  if (is.null(t) || nrow(t) == 0) return(data.frame())
+  t[] <- lapply(t, function(x) { x <- as.character(x); x[is.na(x)] <- ""; x })
+  for (col in c("Relevant? (Y/N)", "Country", "Website", "Title", "Link",
+                "Year (from title, link or snippet)", "Notes", SCREENING_EXTRA_COLUMNS))
+    if (!col %in% names(t)) t[[col]] <- rep("", nrow(t))
+  t[toupper(substr(trimws(t$`Relevant? (Y/N)`), 1, 1)) == "Y", , drop = FALSE]
+}
+
+# The column headings of the file people fill in if they also take numbers (in results/<update>/).
 STATS_COLUMNS <- c("Country",
   "Indicator (e.g. OAT, NSP, HIV testing, HIV treatment, HCV testing, DAA treatment, HBV vaccination, TB screening, TB treatment, HIV prevalence ...)",
   "Available? (Yes / No / All facilities / Some facilities)", "Number of facilities with the service",
@@ -189,13 +205,11 @@ STATS_COLUMNS <- c("Country",
   "Value as written in the source", "Source: saved file name", "Source: link", "Page or table in the source",
   "Extracted by", "Date extracted", "Notes (older data, ambiguity, other sources)")
 
-# Make empty copies of the two files for a new update, if they do not exist yet.
+# Make this update's results folder, if it does not exist yet.
 make_update_templates <- function() {
   dir.create(STEP4_FOLDER, recursive = TRUE, showWarnings = FALSE)
   empty <- function(columns) as.data.frame(setNames(replicate(length(columns), character(0), simplify = FALSE), columns),
                                            check.names = FALSE, stringsAsFactors = FALSE)
-  if (!file.exists(SEARCH_LOG_FILE)) write_csv_excel(empty(SEARCH_LOG_COLUMNS), SEARCH_LOG_FILE)
-  if (!file.exists(STATS_FILE))      write_csv_excel(empty(STATS_COLUMNS), STATS_FILE)
 }
 
 # Stack two tables that may have different columns (missing columns are left empty).
