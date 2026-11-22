@@ -238,3 +238,65 @@ check_links <- function(urls) {
   }
   out
 }
+
+# ---------------------------------------------------------------- your topic, from one Excel file
+
+# Optional: input_lists/Topic setup.xlsx holds everything about your topic in ONE table, one row per
+# list of search terms. When it is there, the toolkit writes the three lists the scripts read from it
+# (english_search_terms.csv, core_terms_to_translate.csv, website_types.csv), so you only edit the
+# Excel file. Columns: List name | Search terms (English) | Terms to translate |
+# Use on websites whose Type contains. Separate terms with commas; write "(all other websites)"
+# in the last column of the list every other website gets.
+lists_from_topic_setup <- function(file = file.path(INPUT_FOLDER, "Topic setup.xlsx")) {
+  if (!file.exists(file)) return(invisible(FALSE))
+  t <- openxlsx::read.xlsx(file, sheet = 1, colNames = TRUE, check.names = FALSE, sep.names = " ")
+  t[] <- lapply(t, function(x) { x <- as.character(x); x[is.na(x)] <- ""; trimws(x) })
+  names(t) <- tolower(trimws(names(t)))
+  need <- c("list name", "search terms (english)", "terms to translate", "use on websites whose type contains")
+  missing_cols <- setdiff(need, names(t))
+  if (length(missing_cols) > 0)
+    stop("Topic setup.xlsx: these column headings are missing: ", paste(missing_cols, collapse = ", "),
+         ". Keep the headings in the first row exactly as they are.")
+  t <- t[nzchar(t[["list name"]]), , drop = FALSE]
+  if (nrow(t) == 0) stop("Topic setup.xlsx has no lists yet: fill in at least one row.")
+  terms_in <- function(x) { p <- trimws(strsplit(x, ",", fixed = TRUE)[[1]]); p[nzchar(p)] }
+  as_search <- function(x) {                      # "a, b c" -> (a OR "b c")
+    p <- terms_in(x)
+    clean  <- trimws(gsub('["\u201c\u201d]', "", p))              # a missing or curly quote does not matter
+    quoted <- grepl('^["\u201c]', p) & grepl('["\u201d]$', p)      # "OST": the user wants this exact word
+    p <- ifelse(grepl(" ", clean) | quoted, paste0('"', clean, '"'), clean)
+    paste0("(", paste(p, collapse = " OR "), ")")
+  }
+  is_other <- function(x) !nzchar(x) | grepl("^\\*$|all other", x, ignore.case = TRUE)
+  other <- t[["list name"]][is_other(t[["use on websites whose type contains"]])]
+  if (length(other) != 1)
+    stop("Topic setup.xlsx: write (all other websites) in the last column of exactly one row ",
+         "(found ", length(other), ").")
+  english <- data.frame(term_set = t[["list name"]], search_words = vapply(t[["search terms (english)"]], as_search,
+                        character(1), USE.NAMES = FALSE), stringsAsFactors = FALSE)
+  core <- do.call(rbind, lapply(seq_len(nrow(t)), function(i) {
+    w <- gsub('"', "", terms_in(t[["terms to translate"]][i]))
+    if (length(w) > 0) data.frame(term_set = t[["list name"]][i], term_en = w, stringsAsFactors = FALSE)
+  }))
+  rules <- do.call(rbind, lapply(seq_len(nrow(t)), function(i) {
+    cell <- t[["use on websites whose type contains"]][i]
+    if (is_other(cell)) return(NULL)
+    data.frame(type_contains = terms_in(cell), word_list = t[["list name"]][i], stringsAsFactors = FALSE)
+  }))
+  if (is.null(core)) core <- data.frame(term_set = character(0), term_en = character(0))
+  rules <- rbind(rules, data.frame(type_contains = "*", word_list = other, stringsAsFactors = FALSE))
+  # write a list only when its content changed (so the notes in the old file are kept otherwise)
+  write_if_changed <- function(table, name, key) {
+    path <- file.path(INPUT_FOLDER, name)
+    old <- if (file.exists(path)) read_csv_text(path) else data.frame()
+    same <- all(key %in% names(old)) && nrow(old) == nrow(table) &&
+            isTRUE(all(vapply(key, function(k) identical(trimws(old[[k]]), trimws(table[[k]])), logical(1))))
+    if (!same) write_csv_excel(table, path)
+    !same
+  }
+  changed <- c(write_if_changed(english, "english_search_terms.csv", c("term_set", "search_words")),
+               write_if_changed(core, "core_terms_to_translate.csv", c("term_set", "term_en")),
+               write_if_changed(rules, "website_types.csv", c("type_contains", "word_list")))
+  if (any(changed)) message("Your lists were updated from ", basename(file), ".")
+  invisible(TRUE)
+}

@@ -60,7 +60,7 @@ crawl_site <- function(start_url, targets, max_pages = 300, max_seconds = 120) {
   found
 }
 
-# Crawl each website once for its documents. links: the documents' Step 1 links; sites: the
+# Crawl each website once for its documents. links: the documents' recorded links; sites: the
 # website each is on. Saved answers are reused. Gives back page and clicks for each link.
 crawl_for_documents <- function(links, sites, max_pages = 300, max_seconds = 120) {
   file <- file.path(SAVED_REPLIES_FOLDER, "crawl_checks.csv")

@@ -34,9 +34,12 @@ library(jsonlite)
 #   results/<update>/recall tests/   the recall tests (scripts 3 and 4)
 STEP4_FOLDER <- file.path("results", UPDATE_NAME)
 STEP3_FOLDER <- file.path("results", UPDATE_NAME, "recall tests")
-# The starting lists of our worked example (only used when START_FROM <- "step1"). READ ONLY.
+# Your lists are in input_lists/. With START_FROM <- "step1" the toolkit runs our worked example
+# instead, with its own starting lists and input lists (in examples/prison-health-2026/).
 STEP1_FOLDER <- file.path("examples", "prison-health-2026", "step1_starting_lists")
-INPUT_FOLDER <- "input_lists"
+INPUT_FOLDER <- if (identical(tolower(START_FROM), "step1")) {
+  file.path("examples", "prison-health-2026", "input_lists")
+} else "input_lists"
 
 # The file people fill in by hand if they also take numbers from the documents (in results/<update>/)
 STATS_FILE      <- file.path(STEP4_FOLDER, paste0("Extracted_stats_", UPDATE_NAME, ".csv"))
@@ -63,3 +66,6 @@ helper_files <- c("files_and_folders.R",   # reading/writing files, cleaning web
                   "crawl_site.R",          # clicking through a website to reach a document
                   "preview_helpers.R")     # does a link open from here? English preview of results
 for (f in helper_files) source(file.path("functions", f), encoding = "UTF-8")
+
+# ---- 5. Your topic from one Excel file (input_lists/Topic setup.xlsx), if you use it -----------
+lists_from_topic_setup()

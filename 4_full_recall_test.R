@@ -12,8 +12,8 @@
 #    - with only a title: on its organisation's website, and recognised by the title;
 #    - with neither: only the whole-web title search (Step C2) is possible.
 #
-#  Step A  the METHOD SEARCH (as in 2023-24 and script 3): the website + the prison or health
-#          word list, top 10 -> 50 -> 100 while a document is missing. This gives the recall.
+#  Step A  the METHOD SEARCH (as in 2023-24 and script 3): the website + its list of search terms
+#          (in our example the prison or health words), top 10 -> 50 -> 100 while a document is missing. This gives the recall.
 #  Step B  for documents Step A missed: the same search + 1-3 NARROWING WORDS (as in script 3),
 #          made from the document's link or title, e.g. "lithuania visit 2024".
 #  Step C  (optional) for documents still missing: a TITLE SEARCH, as a person would do it -
@@ -37,7 +37,7 @@ ONLY_COUNTRIES <- c()    # e.g. c("Lithuania", "Hungary") to test some countries
 DEPTH          <- 100    # Step A: look as deep as this rank (10, 50 or 100)
 STEP_B_DEPTH   <- 10     # Step B: how deep to look in the narrowing-word searches
 CHECK_LINKS    <- TRUE   # also open every recorded link to see if it still works (free, a few minutes)
-CLICK_THROUGH  <- FALSE  # for documents with a Step 1 link that no search found: open the website's
+CLICK_THROUGH  <- FALSE  # for documents with a recorded link that no search found: open the website's
                          # pages from its home page to see if a person could click through to the
                          # document (free, no credits; up to 2 minutes per website the first time)
 STEP_C         <- TRUE   # also look for documents still missing ANYWHERE on the web, by title
@@ -92,7 +92,7 @@ write_csv_excel(data.frame(doc_key = docs$doc_key, document = docs$document, nar
                            title_search_words = docs$title_words, country = docs$country, link = docs$link,
                            stringsAsFactors = FALSE),
                 file.path(TEST_FOLDER, "narrowing_words.csv"))
-cat(sprintf("Narrowing words and title-search words for all %d documents saved in narrowing_words.csv\n", nrow(docs)))
+cat(sprintf("Narrowing words and title-search terms for all %d documents saved in narrowing_words.csv\n", nrow(docs)))
 
 
 # ---- 3. The websites to search -----------------------------------------------------------
@@ -122,10 +122,10 @@ doc_titles <- ifelse(docs$title_only, docs$document, "")
 # The origin pages are in input_lists/known_documents_origins.csv (one row per document).
 # Script 4 adds a row for any document not in it yet, filled in from:
 #   1. the gold standard (input_lists/gold_standard_origins.csv), for the same file;
-#   2. else the web page recorded in the Step 1 master (the page the document was found on);
-#   3. else (the Step 1 link is a PDF or other file): left for you to fill in - meanwhile a page
+#   2. else the web page recorded in the starting list (the page the document was found on);
+#   3. else (the recorded link is a PDF or other file): left for you to fill in - meanwhile a page
 #      in the same folder as the file, or the folder above, counts automatically;
-#   4. else (no web link in the Step 1 master, saved file only): left for you to fill in.
+#   4. else (no web link in the starting list, saved file only): left for you to fill in.
 # Rows you edit by hand are kept. None of this comes from the search results, so it is a fair test.
 origins_file   <- file.path(INPUT_FOLDER, "known_documents_origins.csv")
 ORIGIN_COLUMNS <- c("doc_key", "country", "document", "year", "step1_list", "link_in_step1_master",
@@ -134,8 +134,14 @@ origins <- if (file.exists(origins_file)) read_csv_text(origins_file) else data.
 for (col in setdiff(ORIGIN_COLUMNS, names(origins))) origins[[col]] <- rep("", nrow(origins))
 new_k <- which(!docs$doc_key %in% origins$doc_key)
 if (length(new_k) > 0) {
-  gold_docs <- read_csv_text(file.path(INPUT_FOLDER, "gold_standard_documents.csv"))
-  gold_orig <- read_csv_text(file.path(INPUT_FOLDER, "gold_standard_origins.csv"))
+  if (file.exists(file.path(INPUT_FOLDER, "gold_standard_origins.csv"))) {     # optional
+    gold_docs <- read_csv_text(file.path(INPUT_FOLDER, "gold_standard_documents.csv"))
+    gold_orig <- read_csv_text(file.path(INPUT_FOLDER, "gold_standard_origins.csv"))
+  } else {
+    gold_docs <- data.frame(doc_id = character(0), file_name = character(0))
+    gold_orig <- data.frame(doc_id = character(0), origin_page = character(0), origin_match = character(0),
+                            why_this_page = character(0))
+  }
   gold_row  <- match(gold_docs$doc_id[match(docs$file_name[new_k], gold_docs$file_name)], gold_orig$doc_id)
   link      <- docs$recorded_link[new_k]
   is_file   <- grepl(FILE_ENDINGS, sub("[?#].*$", "", link), ignore.case = TRUE)
@@ -150,9 +156,9 @@ if (length(new_k) > 0) {
     origin_match = ifelse(from_gold, gold_orig$origin_match[gold_row],
                    ifelse(page, paste0(vapply(link, norm_url, character(1), USE.NAMES = FALSE), "*"), "")),
     why_this_page = ifelse(from_gold, paste("From the gold standard check (23 Sep 2026):", gold_orig$why_this_page[gold_row]),
-                    ifelse(page, "The web page recorded in the Step 1 master",
-                    ifelse(is_file, "The Step 1 link is a file: a page in the same folder or the folder above counts automatically. Add the page that lists it if you find it.",
-                           "No web link in the Step 1 master (saved file only). Add the page that lists it if you find it."))),
+                    ifelse(page, "The web page recorded in the starting list",
+                    ifelse(is_file, "The recorded link is a file: a page in the same folder or the folder above counts automatically. Add the page that lists it if you find it.",
+                           "No web link in the starting list (saved file only). Add the page that lists it if you find it."))),
     stringsAsFactors = FALSE)
   origins <- stack_tables(origins[, ORIGIN_COLUMNS, drop = FALSE], add)
   write_csv_excel(origins, origins_file)
@@ -167,11 +173,13 @@ origin_links <- lapply(seq_len(nrow(docs)), function(k)
 
 
 # ---- 5. Step A searches: the method search on each website --------------------------------
-# A gold-standard website: Tom's searches word for word (already saved, so free).
+# A gold-standard website: the hand searches word for word (already saved, so free).
 # Any other website: in English, plus its own language if script 2 has made a string for it.
-tom <- read_csv_text(file.path(INPUT_FOLDER, "gold_standard_searches.csv"))
-tom <- tom[startsWith(tom$search_type, "method"), ]
-tom$site <- vapply(tom$query, site_in_query, character(1), USE.NAMES = FALSE)
+hand_file_g <- file.path(INPUT_FOLDER, "gold_standard_searches.csv")    # optional
+hand <- if (file.exists(hand_file_g)) read_csv_text(hand_file_g) else
+  data.frame(search_type = character(0), query = character(0))
+hand <- hand[startsWith(hand$search_type, "method"), ]
+hand$site <- vapply(hand$query, site_in_query, character(1), USE.NAMES = FALSE)
 strings  <- read_search_strings()
 
 # the website's own language: the one named most often in the 2025 searches and the site list
@@ -184,18 +192,18 @@ main_language <- function(s) {
 
 searches_for_website <- function(i) {
   s <- site_list[i]
-  t <- tom[tom$site == s, ]
+  t <- hand[hand$site == s, ]
   if (nrow(t) > 0) {
-    tom_searches <- data.frame(site = s, words = words_without_site(t$query),
+    hand_searches <- data.frame(site = s, words = words_without_site(t$query),
                                label = paste0("site", i, "-", sub("method_", "", t$search_type)),
                                country = t$country_code, lang = t$lang, stringsAsFactors = FALSE)
-    return(list(searches = tom_searches, no_string = character(0)))
+    return(list(searches = hand_searches, no_string = character(0)))
   }
   method_searches_for_site(s, docs$site_type[docs$site == s][1], main_language(s), paste0("site", i), strings)
 }
 per_site <- lapply(seq_along(site_list), searches_for_website)
 method_searches <- do.call(rbind, lapply(seq_along(per_site), function(i) cbind(per_site[[i]]$searches, site_id = i)))
-step_a <- split_searches(method_searches)   # long word lists are split so Serper can handle them
+step_a <- split_searches(method_searches)   # long lists of search terms are split so Serper can handle them
 
 site_notes <- vapply(per_site, function(p) if (length(p$no_string) == 0) "" else
   paste0("Searched in English only: no ", paste(p$no_string, collapse = "/"),
@@ -312,7 +320,8 @@ if (DRY_RUN) {
     todo_none <- which(!general_none)
     spent <- a$credits + b$credits
     title_search <- function(sites, words, labels) {
-      n <- length(words)
+      n <- length(words)                     # paste0("C1-doc", integer(0)) gives "C1-doc", so no
+      if (n == 0) labels <- character(0)     # documents to search must give an empty table
       data.frame(site = sites, words = words, label = labels, country = rep("", n), lang = rep("", n),
                  stringsAsFactors = FALSE)
     }
@@ -498,7 +507,7 @@ if (DRY_RUN) {
            ifelse(by_b, from_d("rank_b"), ifelse(by_c1 | by_c2, c_r, NA))))
   link  <- ifelse(doc_in_top, from_d("link_a"), ifelse(origin_in_top, from_d("link_origin"),
            ifelse(by_b, from_d("link_b"), ifelse(by_c1 | by_c2, results$`Link found`, ""))))
-  how <- ifelse(doc_in_top,    "The general search (prison/health words) found the document itself",
+  how <- ifelse(doc_in_top,    "The general search (the website's list of search terms) found the document itself",
          ifelse(origin_in_top, "The general search found the page that lists it",
          ifelse(by_b,          "Found only after adding words from its title to the general search",
          ifelse(by_c1,         "Found by searching its title on its own website",
@@ -529,19 +538,26 @@ if (DRY_RUN) {
                                   paste0(auto_clicks[auto], " click(s) from the home page, on this page: ", auto_page[auto])),
                            " (checked automatically)")
   by_hand <- nzchar(hand_at)
-  found_text <- ifelse(by_hand, "Yes - by clicking through its website (not by a search)",
-                ifelse(found & broken, "Yes - new link (the Step 1 link is broken)",
-                ifelse(origin_in_top, "Yes - the page that lists it",
-                ifelse(found, "Yes",
-                ifelse(nzchar(maybe), "Maybe - check the possible match",
-                ifelse(works, "No - but the Step 1 link still works (Google does not show it for these searches)",
-                ifelse(broken, "No - the Step 1 link is broken and no new link was found",
-                ifelse(unsure, "No - and the Step 1 link could not be checked (the website blocked the check)",
-                ifelse(!nzchar(step1_link), "No - and there was no link in Step 1 to check", "No")))))))))
+  # Found?: three answers only. The detail goes in 'How it was found', 'Why not found' and 'Note'.
+  found_text <- ifelse(found | by_hand, "Yes", ifelse(nzchar(maybe), "Maybe", "No"))
+  how_cat <- ifelse(by_hand, "5. By clicking through its website (not a search)",
+             ifelse(in_top, "1. General search",
+             ifelse(by_b,   "2. General search + words from its title",
+             ifelse(by_c1,  "3. Title search on its own website",
+             ifelse(by_c2,  "4. Title search on the whole web", "")))))
+  why_not <- ifelse(found_text != "No", ifelse(found_text == "Maybe", "Possible match: check the link in 'Link found'", ""),
+             ifelse(works, "Still online, but the search missed it",
+             ifelse(!nzchar(step1_link), "No link on record: search the title by hand",
+             ifelse(broken, "Page no longer online (404)",
+                    "Website blocked the automatic check: open the link by hand"))))
+  note <- ifelse(origin_in_top & !by_hand, "Found the page that lists the document, not the document itself", "")
+  note <- ifelse(found & broken, trimws(paste(note, "The recorded link is broken; the document is at a new link.")), note)
+  note <- ifelse(!found & !by_hand & unsure, trimws(paste(note, "The website blocked the automatic link check: the page may well still be there.")), note)
   link  <- ifelse(found, link, ifelse(by_hand, hand_at, maybe))
   how   <- ifelse(by_hand, hand_how, how)
+  note  <- ifelse(by_hand, trimws(paste(note, hand_how)), note)
   # remarks from checking documents by hand (input_lists/known_documents_remarks.csv): a row
-  # applies when its link_contains text is in the document's Step 1 link (documents not found only)
+  # applies when its link_contains text is in the document's recorded link (documents not found only)
   remarks_file <- file.path(INPUT_FOLDER, "known_documents_remarks.csv")
   remark <- rep("", nrow(results))
   if (file.exists(remarks_file)) {
@@ -550,6 +566,7 @@ if (DRY_RUN) {
       hit <- grepl(tolower(rm_tab$link_contains[i]), tolower(step1_link), fixed = TRUE) & !nzchar(remark) & !found
       remark[hit] <- paste0(rm_tab$remark[i], " (checked by hand, ", rm_tab$checked_on[i], ")")
     }
+    note <- ifelse(nzchar(remark), trimws(paste(note, remark)), note)
   }
   has_site <- nzchar(results$`Website link`)
   from_list <- function(round) ifelse(grepl("EUDA", round), "EUDA / UNAIDS (2023-24)",
@@ -558,33 +575,39 @@ if (DRY_RUN) {
   host_shown <- sub("^https://", "", results$`Website link`)
   simple <- data.frame(
     Country                                   = results$Country,
-    `From (Step 1 list)`                      = from_list(results$Round),
+    Document                                  = results$Document,
+    Year                                      = results$Year,
+    `Found?`                                  = found_text,
+    `How it was found`                        = how_cat,
+    `Found on`                                = ifelse(!(found | by_hand), "", ifelse(by_c2 & nzchar(results$`New website`), results$`New website`,
+                                                       vapply(link, function(u) if (nzchar(u)) host_of(u) else "", character(1), USE.NAMES = FALSE))),
+    `Why not found`                           = why_not,
+    `Link found`                              = link,
+    `Link in the starting list`               = ifelse(nzchar(step1_link), step1_link,
+                                                ifelse(nzchar(file_name), paste0("NO LINK (saved file only: ", file_name, ")"), "NO LINK")),
+    `Recorded link still works?`                = ifelse(!nzchar(step1_link), "", ifelse(works, "Yes",
+                                                ifelse(broken, "No - page not found (404)", "Could not check (website blocked the check)"))),
+    Note                                      = note,
+    # the details, to the right
     Website                                   = ifelse(!has_site, "No known website",
                                                 ifelse(!nzchar(results$`Website name`) | results$`Website name` == host_shown, host_shown,
                                                        paste0(results$`Website name`, " (", host_shown, ")"))),
-    Document                                  = results$Document,
+    `From (starting list)`                      = from_list(results$Round),
     `What it is about`                        = results$`What it is about`,
-    Year                                      = results$Year,
-    `Link in the Step 1 master`               = ifelse(nzchar(step1_link), step1_link,
-                                                ifelse(nzchar(file_name), paste0("NO LINK (saved file only: ", file_name, ")"), "NO LINK")),
-    `Step 1 link still works?`                = ifelse(!nzchar(step1_link), "", ifelse(works, "Yes",
-                                                ifelse(broken, "No - page not found (404)", "Could not check (website blocked the check)"))),
-    `Found?`                                  = found_text,
-    `How it was found`                        = how,
+    Rank                                      = ifelse(found & !is.na(rank), as.character(rank), ""),
+    `In the top 100 of the general search? (recall)` = ifelse(in_top, "Yes", ifelse(has_site, "No", "No website to search")),
+    `Probably outdated?`                      = ifelse(startsWith(results$`Possibly outdated?`, "\u2611"), results$`Possibly outdated?`, ""),
+    `New version link`                        = results$`Newer version link`,
+    `Google search used (copy into Google)`   = query,
+    `Open that search in Google`              = google_link(query),
     `Full general search for this website`    = ifelse(is.na(row_d), "", vapply(ifelse(is.na(row_d), 0L, docs$site_id[row_d]), function(i)
                                                   paste(unique(google_query(method_searches$words[method_searches$site_id == i],
                                                                             method_searches$site[method_searches$site_id == i])), collapse = "   |   "),
                                                   character(1))),
-    `Google search used (copy into Google)`   = query,
-    `Open that search in Google`              = google_link(query),
-    `Link found`                              = link,
-    `In the top 100 of the general search? (recall)` = ifelse(in_top, "Yes", ifelse(has_site, "No", "No website to search")),
-    `Probably outdated?`                      = ifelse(startsWith(results$`Possibly outdated?`, "\u2611"), results$`Possibly outdated?`, ""),
-    `New version link`                        = results$`Newer version link`,
     check.names = FALSE, stringsAsFactors = FALSE)
   # leave out columns that are empty for every document; sort by list, country, document
   simple <- simple[, vapply(simple, function(x) any(nzchar(trimws(as.character(x)))), logical(1)), drop = FALSE]
-  simple <- simple[order(simple$`From (Step 1 list)`, simple$Country, simple$Document), , drop = FALSE]
+  simple <- simple[order(match(simple$`Found?`, c("No", "Maybe", "Yes")), simple$Country, simple$Document), , drop = FALSE]
   rank_shown <- ifelse(found, as.character(rank), ""); link_shown <- link
 
   # ---- 15. The documents not found by any step, and why ------------------------------------
@@ -621,16 +644,16 @@ if (DRY_RUN) {
   write_csv_excel(detailed, file.path(run_folder, "results_table_detailed.csv"))   # every column, for checking
   write_csv_excel(missing, file.path(run_folder, "not_found.csv"))
   # ---- 14c. The updated known documents (like Gold_standard_updated.csv) -------------------
-  # For each document: the link in the Step 1 master and the updated link the test looks for
+  # For each document: the link in the starting list and the updated link the test looks for
   # (its origin page), from input_lists/known_documents_origins.csv. Not from the search results.
   updated <- data.frame(
     Country                                  = docs$country,
     Website                                  = paste0(docs$website_name, " (", docs$site, ")"),
     Document                                 = docs$document,
     Year                                     = docs$year,
-    `From (Step 1 list)`                     = ifelse(grepl("EUDA", docs$Round), "EUDA / UNAIDS (2023-24)",
+    `From (starting list)`                     = ifelse(grepl("EUDA", docs$Round), "EUDA / UNAIDS (2023-24)",
                                                ifelse(startsWith(docs$Round, "2025"), "2025 update", "2023-24 search")),
-    `Link in the Step 1 master`              = docs$step1_link,
+    `Link in the starting list`              = docs$step1_link,
     `Updated link (origin page)`             = docs$origin_page,
     `Why this page`                          = docs$origin_why,
     check.names = FALSE, stringsAsFactors = FALSE)
@@ -638,40 +661,45 @@ if (DRY_RUN) {
 
   # every step's column, for the master file (6_build_master.R reads this one)
   dir.create(file.path(TEST_FOLDER, "for script 6 - no need to open"), showWarnings = FALSE)
+  results$`Google search used` <- query        # the search that found it (script 6 shows it with an 'Open in Google' link)
   write_csv_excel(results, file.path(TEST_FOLDER, "for script 6 - no need to open", "LATEST_results_all_steps.csv"))
   save_results(simple, summary, run_folder, TEST_FOLDER, rbind(a$log, b$log, c_run$log),
                stack_results(list(A = a$results, B = b$results, C = c_run$results), KEEP_COLUMNS), latest_csv = FALSE)
   write_results_excel(file.path(TEST_FOLDER, "Full recall test - results.xlsx"), list(
     `Results`                      = simple,
     `Not found`                    = missing,
-    `Origin pages`                 = updated[order(updated$`From (Step 1 list)`, updated$Country), , drop = FALSE],
+    `Origin pages`                 = updated[order(updated$`From (starting list)`, updated$Country), , drop = FALSE],
     `Summary`                      = summary,
     `How to read this`             = c(
-      "FULL RECALL TEST - can the automated search find the documents we already know (from the Step 1 master)?",
+      "FULL RECALL TEST - can the automated search find the documents we already know (from the master file or the starting list)?",
       "",
-      "Results tab - one row per known document:",
-      "  Link in the Step 1 master: the link recorded in Step 1, or NO LINK (the document was only saved as a file).",
-      "  Step 1 link still works?: Yes / No - page not found (404) / Could not check (the website blocked the",
+      "Results tab - one row per known document. Documents not found come first.",
+      "  Found?: Yes (green) / Maybe (amber): a possible match, check it / No (red).",
+      "  How it was found (Yes rows): 1. General search  2. General search + words from its title",
+      "    3. Title search on its own website  4. Title search on the whole web",
+      "    5. By clicking through its website (not a search). 'Found on' = the website it was found on.",
+      "  Why not found (No rows): Still online, but the search missed it / Website blocked the automatic check:",
+      "    open the link by hand / Page no longer online (404) / No link on record: search the title by hand.",
+      "  Link in the starting list: the link recorded there, or NO LINK (the document was only saved as a file).",
+      "  Recorded link still works?: Yes / No - page not found (404) / Could not check (the website blocked the",
       "    automatic check - the page may well still be there; open it to see).",
-      "  Found?: Yes (green) / Yes - new link: the Step 1 link is broken but the document was found at a new link /",
-      "          Yes - the page that lists it: the search found the page on the website that links to the document /",
-      "          Maybe (amber): a possible match - check it / No (red), with the reason.",
-      "  How it was found: in plain words, with the rank (1 = first result on Google).",
+      "  Note: anything else worth knowing, e.g. the search found the page that lists the document.",
+      "  The columns from Website onwards are details: the rank (1 = first result on Google), the searches used, etc.",
       "  Full general search for this website: the whole search for the website (English | local language).",
       "  Google search used: exactly what was typed into Google - copy it, or click 'Open in Google' to run it.",
       "    Long searches (more than 10 words in the OR list) and searches with two-word phrases are run in parts",
       "    (each phrase on its own, e.g. výkon trestu), because of limits of the search service; this shows the",
       "    part that found the document. The site counts as found if any part has it in its top 100.",
-      "    The general search = the prison words on health websites, or the health words on prison websites,",
-      "    in English and the website's own language, e.g. (prison OR criminal OR ... OR custody) site:aids.gov.hk",
+      "    The general search = the list of search terms each website gets (input_lists/website_types.csv), in English and",
+      "    the website's own language, e.g. (prison OR criminal OR ... OR custody) site:aids.gov.hk in our example.",
       "    If that did not find it: words from the document's title were added, then the title was searched on its",
       "    own website, then on the whole web.",
       "  In the top 100 of the general search? (recall): the number used for recall in the report.",
       "  Probably outdated?: a newer edition was seen on the website, or the document is old and no longer found.",
       "",
-      "  From (Step 1 list): 2023-24 search / EUDA / UNAIDS (2023-24) / 2025 update - filter on it to see one list.",
+      "  From (starting list): 2023-24 search / EUDA / UNAIDS (2023-24) / 2025 update - filter on it to see one list.",
       "",
-      "Not found tab: the documents no search found, and why - with whether the Step 1 link still works, a newer",
+      "Not found tab: the documents no search found, with more detail on why - whether the recorded link still works, a newer",
       "  version or a possible match if one was seen. Add your own remarks as Excel comments.",
       "",
       "Origin pages tab: for each document, the page on its website that lists it (its 'origin page') and why.",

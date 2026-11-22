@@ -1,7 +1,8 @@
 # =============================================================================
-#  3. GOLD STANDARD RECALL TEST                  free to re-run (already done)
+#  3. GOLD STANDARD RECALL TEST                  optional
 #
-#  Can our automated search find the 21 documents Tom found by hand on 16 websites?
+#  Optional. Can the automated search find a small set of documents someone found by hand
+#  (a "gold standard")? Our worked example: 21 documents on 16 websites.
 #
 #  Step A  Search each website the normal way (the 2023-24 "method search").
 #          Look at the top 10 results; only while a document is still missing,
@@ -10,11 +11,15 @@
 #          about that document ("narrowing words", e.g. "surveillance 2021").
 #
 #  Uses     input_lists/gold_standard_documents.csv   the 21 documents
-#           input_lists/gold_standard_searches.csv    Tom's search strings
+#           input_lists/gold_standard_searches.csv    the searches done by hand
 #  Results  results/<update>/recall tests/1_Gold standard recall test/LATEST_results_table.csv
 # =============================================================================
 
 source("functions/0_load_all.R")
+if (starts_from_master() || !file.exists(file.path(INPUT_FOLDER, "gold_standard_documents.csv"))) {
+  stop("This optional test is set up for the worked example only (START_FROM <- \"step1\"). ",
+       "For your own search, 4_full_recall_test.R checks whether the documents in your master file are found.")
+}
 
 # ---------------- SETTINGS ----------------
 DRY_RUN      <- TRUE        # TRUE = only show the plan and the cost. Nothing is searched.
@@ -35,7 +40,7 @@ docs      <- read_csv_text(file.path(INPUT_FOLDER, "gold_standard_documents.csv"
 doc_links <- lapply(docs$target_urls, links_from_cell)   # its known web links
 doc_texts <- lapply(docs$target_text, texts_from_cell)   # words that only its title contains
 # Where each document comes from: the ORIGIN PAGE on the website that links to it (e.g. the
-# Hong Kong report PDF is listed on .../surveillance/off_surreport.html). From Tom's check of
+# Hong Kong report PDF is listed on .../surveillance/off_surreport.html). From the hand check of
 # 23 Sep 2026: input_lists/gold_standard_origins.csv. If the document itself is not in the
 # top 100, the test checks whether its origin page is.
 origins <- read_csv_text(file.path(INPUT_FOLDER, "gold_standard_origins.csv"))
@@ -50,18 +55,18 @@ MATCH_HOLDING_PAGE <- FALSE   # 'document found' means the file itself; the orig
 
 # ---- 2. Describe each document for the results table ------------------------------------
 # Region from the Step 1 site list; 'what it is about' and the year from Step 1 'Documents found'.
-tom      <- read_csv_text(file.path(INPUT_FOLDER, "gold_standard_searches.csv"))
+hand      <- read_csv_text(file.path(INPUT_FOLDER, "gold_standard_searches.csv"))
 sites    <- read_site_list()
 recorded <- read_csv_text(file.path(STEP1_FOLDER, "csv", "documents_found.csv"))
 
 row_site <- vapply(paste0("https://", docs$site, "/"), site_row_for_link, integer(1), sites = sites, USE.NAMES = FALSE)
-row_tom  <- match(docs$site_no, tom$site_no)
+row_hand  <- match(docs$site_no, hand$site_no)
 row_rec  <- match(docs$file_name, recorded$`File name`)
 row_rec[!nzchar(docs$file_name)] <- NA
 
 docs$region       <- ifelse(is.na(row_site), "", sites$Region[row_site])
-docs$country      <- tom$country[row_tom]
-docs$website_name <- tom$organisation[row_tom]
+docs$country      <- hand$country[row_hand]
+docs$website_name <- hand$organisation[row_hand]
 docs$about        <- ifelse(is.na(row_rec), "", recorded$Notes[row_rec])
 docs$year         <- ifelse(is.na(row_rec), "", recorded$Year[row_rec])
 
@@ -79,8 +84,8 @@ docs$recorded_link   <- vapply(docs$target_urls, first_link, character(1), USE.N
 docs$narrowing_words <- trimws(paste(docs$narrowing_en, docs$narrowing_local))
 
 
-# ---- 3. Step A searches: Tom's method searches, word for word ----------------------------
-method <- tom[startsWith(tom$search_type, "method"), ]
+# ---- 3. Step A searches: the hand method searches, word for word ----------------------------
+method <- hand[startsWith(hand$search_type, "method"), ]
 method_searches <- data.frame(
   site        = vapply(method$query, site_in_query, character(1), USE.NAMES = FALSE),
   words       = words_without_site(method$query),
@@ -90,13 +95,13 @@ method_searches <- data.frame(
   site_no     = method$site_no,
   search_type = method$search_type,
   stringsAsFactors = FALSE)
-step_a <- split_searches(method_searches)   # long word lists are split so Serper can handle them
+step_a <- split_searches(method_searches)   # long lists of search terms are split so Serper can handle them
 
 # the Step A searches that could find document k (the ones on its website)
 step_a_labels <- function(k) unique(method_searches$label[method_searches$site_no == docs$site_no[k]])
 
 
-# ---- 4. Step B searches: Tom's method search + the document's narrowing words ------------
+# ---- 4. Step B searches: the hand method search + the document's narrowing words ------------
 step_b_for_doc <- function(k) {
   m <- method_searches[method_searches$site_no == docs$site_no[k] &
                        method_searches$search_type %in% c("method_english", "method_local"), ]
@@ -213,7 +218,7 @@ if (DRY_RUN) {
     `Updated gold standard` = updated,
     `Summary`               = summary,
     `How to read this`      = c(
-      "GOLD STANDARD RECALL TEST - can the automated search find the 21 documents in Tom's gold standard check (23 Sep 2026)?",
+      "GOLD STANDARD RECALL TEST - can the automated search find the documents in the gold standard (found by hand)?",
       "",
       "Updated gold standard tab: each document, the link in the check document, and the link the test looks for -",
       "  its ORIGIN PAGE = the page on the website that lists it (e.g. Hong Kong: the surveillance reports page,",

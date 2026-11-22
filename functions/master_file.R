@@ -21,7 +21,7 @@
 WEBSITE_COLUMNS  <- c("Region", "Country", "Name", "Type", "Website", "Link", "Language",
                       "Search this website? (Y/N)", "First listed", "Notes")
 DOCUMENT_COLUMNS <- c("Country", "Document", "Year", "Years old", "What it is about", "Link", "Website",
-                      "Organisation", "Status", "Found by", "In the list before this update?",
+                      "Organisation", "Status", "Found by", "Search that found it (copy into Google)", "In the list before this update?",
                       "Possibly outdated?", "Known since", "Last checked", "PDF saved?", "Stats rows", "Notes")
 DOCUMENTS_TAB <- "All documents"
 
@@ -32,11 +32,12 @@ STATUS_MOVED       <- "Moved to another website"     # not on its website, but f
 STATUS_REPLACED    <- "Replaced by newer edition"    # a newer edition was found (its own row)
 STATUS_NEW_EDITION <- "New edition"                  # a newer edition of a known document
 STATUS_NEW         <- "New"                          # a new document found this update
+STATUS_NEW_AI      <- "New (AI suggested, not checked)"  # the AI suggested Y and no person has decided yet
 STATUS_NOT_CHECKED <- "Not checked"                  # not looked for this update
 STATUS_NO_SITE     <- "Cannot be searched (no link or website)"
 
 # The documents the next recall test looks for (the others are kept, but not searched again)
-RECALL_STATUSES <- c(STATUS_FOUND, STATUS_MOVED, STATUS_NEW_EDITION, STATUS_NEW, STATUS_NOT_CHECKED)
+RECALL_STATUSES <- c(STATUS_FOUND, STATUS_MOVED, STATUS_NEW_EDITION, STATUS_NEW, STATUS_NEW_AI, STATUS_NOT_CHECKED)
 
 starts_from_master <- function() !identical(tolower(START_FROM), "step1")
 
@@ -54,12 +55,63 @@ read_master_tab <- function(tab, file = START_FROM) {
 
 # The master file's Websites tab, in the same shape as the Step 1 site list.
 read_master_websites <- function() {
-  w <- read_master_tab("Websites")
+  w <- fill_website_blanks(read_master_tab("Websites"))
   keep <- toupper(trimws(w$`Search this website? (Y/N)`)) != "N" & grepl(".", w$Website, fixed = TRUE)
   w <- w[keep, ]
   data.frame(Region = w$Region, Country = w$Country, `Site type` = w$Type,
              `Site name / label` = w$Name, Link = w$Link, Language = w$Language, site = w$Website,
              first_listed = w$`First listed`, check.names = FALSE, stringsAsFactors = FALSE)
+}
+
+# Only Website, Type, Language and Country have to be typed in the Websites tab (the yellow
+# headings). Blank cells in the other columns are filled in here:
+#   Region        from the country (other rows of this file, else the template's
+#                 'Ministries of Health' tab); left blank if the country is not found
+#   Name          "<Type> (<Country>)", e.g. "Ministry of Health (Australia)"
+#   Link          https:// + the website
+#   Search this website? (Y/N)   Y
+#   First listed  this update's name (UPDATE_NAME)
+fill_website_blanks <- function(w) {
+  if (nrow(w) == 0) return(w)
+  for (col in setdiff(WEBSITE_COLUMNS, names(w))) w[[col]] <- rep("", nrow(w))
+  blank <- function(x) !nzchar(trimws(x))
+  country <- tolower(trimws(w$Country))
+
+  known <- list(w)
+  known[[2]] <- read_master_tab("Ministries of Health")
+  template <- file.path("templates", "Master file template.xlsx")
+  if (file.exists(template)) known[[3]] <- read_master_tab("Ministries of Health", file = template)
+  pairs <- do.call(rbind, lapply(known, function(t) {
+    if (!all(c("Region", "Country") %in% names(t))) return(NULL)
+    t[nzchar(trimws(t$Region)) & nzchar(trimws(t$Country)), c("Region", "Country")]
+  }))
+  if (!is.null(pairs) && nrow(pairs) > 0) {
+    region_of <- setNames(trimws(pairs$Region), tolower(trimws(pairs$Country)))
+    region_of <- region_of[!duplicated(names(region_of))]
+    b <- blank(w$Region) & country %in% names(region_of)
+    w$Region[b] <- unname(region_of[country[b]])
+  }
+
+  b <- blank(w$Name)
+  w$Name[b] <- ifelse(!blank(w$Type[b]) & !blank(w$Country[b]), paste0(trimws(w$Type[b]), " (", trimws(w$Country[b]), ")"),
+               ifelse(!blank(w$Type[b]), trimws(w$Type[b]), trimws(w$Website[b])))
+  b <- blank(w$Link) & !blank(w$Website)
+  w$Link[b] <- paste0("https://", sub("^https?://", "", trimws(w$Website[b])))
+  w$`Search this website? (Y/N)`[blank(w$`Search this website? (Y/N)`)] <- "Y"
+  w$`First listed`[blank(w$`First listed`)] <- as.character(UPDATE_NAME)
+  w
+}
+
+# Documents typed into the 'All documents' tab by hand usually have no Status: they count as
+# "Not checked", so the recall test looks for them. 'Known since' is then this update's name.
+fill_document_blanks <- function(d) {
+  if (nrow(d) == 0) return(d)
+  for (col in setdiff(DOCUMENT_COLUMNS, names(d))) d[[col]] <- rep("", nrow(d))
+  b <- !nzchar(trimws(d$Status)) & (nzchar(trimws(d$Document)) | nzchar(trimws(d$Link)))
+  d$Status[b] <- STATUS_NOT_CHECKED
+  k <- b & !nzchar(trimws(d$`Known since`))
+  d$`Known since`[k] <- as.character(UPDATE_NAME)
+  d
 }
 
 # "" unless the text is a web link
@@ -112,7 +164,7 @@ documents_from_step1 <- function() {
 
 # The documents already known, from a master file: those whose Status is in RECALL_STATUSES.
 documents_from_master <- function() {
-  d <- read_master_tab(DOCUMENTS_TAB)
+  d <- fill_document_blanks(read_master_tab(DOCUMENTS_TAB))
   d <- d[d$Status %in% RECALL_STATUSES, ]
   n <- nrow(d)
   data.frame(
@@ -178,11 +230,12 @@ known_documents <- function(sites, only_countries = c()) {
 # The extra columns people fill in while screening, next to 'Relevant? (Y/N)' and 'Notes' in the
 # results spreadsheet. Script 6 copies them into the master file. If a column is missing it is
 # simply left empty.
-SCREENING_EXTRA_COLUMNS <- c("Saved file name", "Year of data (most recent)",
-  "Topics (HIV / HCV / HBV / TB / IDU / OAT / NSP / naloxone ...)")
+SCREENING_EXTRA_COLUMNS <- c("Saved file name", "Year of data (most recent)", "Topics")
 
 # The rows of the results spreadsheet marked Y in 'Relevant? (Y/N)' (Y, y or Yes), as text.
-read_screened_results <- function(file = SCREENING_FILE) {
+# include_ai = TRUE also keeps rows a person has not decided on yet (Relevant? blank) that the AI
+# suggested Y; the column 'Decided by' says which is which ("person" or "AI").
+read_screened_results <- function(file = SCREENING_FILE, include_ai = FALSE) {
   if (!file.exists(file)) return(data.frame())
   t <- tryCatch(openxlsx::read.xlsx(file, sheet = "Results to screen", colNames = TRUE, check.names = FALSE,
                                     sep.names = " ", skipEmptyRows = TRUE, skipEmptyCols = FALSE),
@@ -190,15 +243,22 @@ read_screened_results <- function(file = SCREENING_FILE) {
                                               "\nClose it in Excel and run the script again."); NULL })
   if (is.null(t) || nrow(t) == 0) return(data.frame())
   t[] <- lapply(t, function(x) { x <- as.character(x); x[is.na(x)] <- ""; x })
+  names(t)[startsWith(names(t), "Topics") & !names(t) %in% "Topics"][1] <- "Topics"   # e.g. "Topics (HIV / HCV ...)"
   for (col in c("Relevant? (Y/N)", "Country", "Website", "Title", "Link",
-                "Year (from title, link or snippet)", "Notes", SCREENING_EXTRA_COLUMNS))
+                "Year (from title, link or snippet)", "Notes", "Google search used (copy into Google)",
+                SCREENING_EXTRA_COLUMNS))
     if (!col %in% names(t)) t[[col]] <- rep("", nrow(t))
-  t[toupper(substr(trimws(t$`Relevant? (Y/N)`), 1, 1)) == "Y", , drop = FALSE]
+  decision  <- toupper(substr(trimws(t$`Relevant? (Y/N)`), 1, 1))
+  ai_col    <- names(t)[startsWith(names(t), "AI suggests")][1]
+  ai_says_y <- if (is.na(ai_col)) rep(FALSE, nrow(t)) else toupper(substr(trimws(t[[ai_col]]), 1, 1)) == "Y"
+  keep_ai   <- include_ai & decision == "" & ai_says_y
+  t$`Decided by` <- ifelse(decision == "Y", "person", "AI")
+  t[decision == "Y" | keep_ai, , drop = FALSE]
 }
 
 # The column headings of the file people fill in if they also take numbers (in results/<update>/).
 STATS_COLUMNS <- c("Country",
-  "Indicator (e.g. OAT, NSP, HIV testing, HIV treatment, HCV testing, DAA treatment, HBV vaccination, TB screening, TB treatment, HIV prevalence ...)",
+  "Indicator (what the number measures)",
   "Available? (Yes / No / All facilities / Some facilities)", "Number of facilities with the service",
   "Total number of facilities", "Number of people (clients) or service events", "Clients or service events?",
   "Timeframe (snapshot / 12 months / range)", "Year of data", "National or subnational (which area)",

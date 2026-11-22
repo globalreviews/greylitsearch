@@ -7,16 +7,16 @@
 #  can look through them for NEW documents.
 #
 #  No narrowing words here: we don't know yet what we are looking for.
-#  Health websites are searched with prison words, prison websites with health words,
+#  Each website is searched with the list of search terms its type gets (input_lists/website_types.csv;
+#  in our example health websites get the prison words and prison websites the health words),
 #  in English and in the website's own language (strings from script 2).
 #
 #  Estimated cost of the full run: about 5,600 credits (at most about 15,500).
 #  Test first with LIMIT_SITES <- 5.
 #
 #  Results  results/<update>/All countries search <update> - results.xlsx
-#  Then     screen the results -> Search_log_<year>.csv -> save the PDFs -> extract the
-#           numbers into Extracted_stats_<year>.csv (see the README in that folder),
-#           then run 6_build_master.R.
+#  Then     screen the results (Relevant? Y/N); for each Y save the PDF and fill in Saved file
+#           name, Year of data (most recent) and Topics; then run 6_build_master.R.
 # =============================================================================
 
 source("functions/0_load_all.R")
@@ -28,7 +28,8 @@ LIMIT_SITES <- 0       # 0 = all websites; 5 = only the first 5 (a cheap test)
 DEPTH       <- 100     # look as deep as this rank (100 = 10 pages of results)
 MAX_CREDITS <- 300     # safety cap - raise it only after buying credits
 CHECK_OPENS  <- FALSE    # try to open every result link from this computer (free; a few minutes)
-PREVIEW_EN   <- FALSE    # translate Google's title and snippet into English (free Google Translate)
+PREVIEW_EN   <- FALSE    # TRUE = add an English preview of each result's title and Google preview (free:
+                         #   Wikimedia MinT, then MyMemory; about 1 second per result, saved for next time)
 USE_COUNTRY_SETTING <- FALSE  # FALSE = no "search as if from <country>" setting. With it, Google cut
                               # some websites off at 10 results (found in the recall tests).
 # ------------------------------------------
@@ -47,7 +48,7 @@ per_site <- lapply(seq_len(nrow(sites)), function(i)
 all_searches <- do.call(rbind, lapply(seq_len(nrow(sites)), function(i)
   cbind(per_site[[i]]$searches, site_country = sites$Country[i], region = sites$Region[i],
         stringsAsFactors = FALSE)))
-all_searches <- split_searches(all_searches)   # long word lists are split so Serper can handle them
+all_searches <- split_searches(all_searches)   # long lists of search terms are split so Serper can handle them
 english_only <- unique(unlist(lapply(per_site, function(p) p$no_string)))
 
 
@@ -65,7 +66,7 @@ if (DRY_RUN) {
 
   # ---- 4. Search ---------------------------------------------------------------------------
   r <- run_searches(all_searches, DEPTH, MAX_CREDITS)
-  make_update_templates()   # empty Search_log and Extracted_stats files for this update, if missing
+  make_update_templates()   # makes this update's results folder, if missing
 
   # ---- 5. Save every result, the search log and a summary ----------------------------------
   keep <- c("region", "site_country", "site", "label", "words", "rank", "title", "snippet",
@@ -97,7 +98,7 @@ if (DRY_RUN) {
     res <- res[order(res$key, res$rank), , drop = FALSE]
     found_by <- tapply(res$query, res$key, function(q) paste(unique(q), collapse = "   |   "))
     res <- res[!duplicated(res$key), , drop = FALSE]            # each page once (its best rank)
-    # already known? (a document in the Step 1 master / last master file with the same link)
+    # already known? (a document in the starting list / last master file with the same link)
     kd <- known_documents(read_site_list(include_global = TRUE))
     known_links <- unique(vapply(c(kd$docs$recorded_link, kd$no_site$recorded_link), norm_url, character(1)))
     known_links <- known_links[nzchar(known_links)]
@@ -121,7 +122,12 @@ if (DRY_RUN) {
     res$preview <- ""
     if (PREVIEW_EN) {
       local    <- !grepl("-english", res$label) | grepl("[^ -~]", paste(res$title, res$snippet))
-      title_en <- to_english(res$title, local); snip_en <- to_english(res$snippet, local)
+      # each result's language: the language of its search, or (English search) the website's own language
+      search_lang <- sub("^.*-", "", sub("#[0-9]+$", "", res$label))
+      site_lang   <- vapply(res$site, function(s) c(setdiff(language_codes_in(site_info("Language", s) %||% ""), "en"), "")[1],
+                            character(1), USE.NAMES = FALSE)
+      from     <- ifelse(search_lang == "english", site_lang, search_lang)
+      title_en <- to_english(res$title, local, from); snip_en <- to_english(res$snippet, local, from)
       # in English when translated; otherwise the original words for now (marked), and English next run
       translated <- nzchar(title_en) | nzchar(snip_en)
       res$preview <- ifelse(translated, paste0(title_en, "  -  ", snip_en),
@@ -177,20 +183,22 @@ if (DRY_RUN) {
       "  Year: the latest year in the title or file name, else in Google's snippet (blank = no year shown; open it to check).",
       "    Old documents can still be relevant: the reviews use the most recent NATIONAL data, so an old report is",
       "    used when nothing newer exists for that country (note the year).",
-      "  Preview in English: Google's title and snippet translated by Google Translate. '[not translated yet]' = the",
-      "    translation service was not available, so the original words are shown; run the script again later and",
-      "    they turn into English (translations are saved). English results are shown as they are.",
+      "  Preview in English (only with PREVIEW_EN <- TRUE): Google's title and snippet translated by Wikimedia's",
+      "    free translator (MinT), or MyMemory. '[not translated yet]' = no translation yet, so the original words are",
+      "    shown; run the script again later and they turn into English (translations are saved). English results",
+      "    are shown as they are.",
       "  Opens from here?: whether the link opened from this computer when the script ran. 'Could not open from here'",
       "    usually means the website blocks visitors from abroad or did not answer - try another network (e.g. phone data)",
       "    or note it; the search itself is not affected.",
-      "  Already known?: 'Yes' if the link is already in the master list (Step 1) - no need to screen it again.",
+      "  Already known?: 'Yes' if the link is already in the master file - no need to screen it again.",
       "  Newer version in this list: another result from the same website with a similar title and a later year",
       "    (e.g. 'Annual report 2012' -> 'Annual report 2023'). Only results from this search are compared.",
       "  Google search used: exactly what was typed into Google - click 'Open in Google' to run it.",
       "    Long searches (more than 10 words) and searches with two-word phrases are run in parts, because of limits",
       "    of the search service; this shows the part(s) that found the page. Full general search shows the whole search.",
-      "  Relevant? (Y/N) and Notes: for you to fill in while screening. Each relevant document then goes in",
-      paste0("    Search_log_", UPDATE_NAME, ".csv (see the README in this folder)."),
+      "  Relevant? (Y/N) and Notes: for you to fill in while screening. For each Y, save the document as a PDF",
+      "    and fill in three columns at the far right (add them if they are not there yet): Saved file name,",
+      "    Year of data (most recent) and Topics. 6_build_master.R adds every Y row to the master file.",
       "",
       "Websites searched tab: one row per website - the search, how many results came back, and the credits.",
       "  Credits used: what the searches for this website cost (1 credit per page of 10 results), whether paid",

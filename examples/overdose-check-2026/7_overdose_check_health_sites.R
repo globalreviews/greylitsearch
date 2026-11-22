@@ -6,9 +6,9 @@
 #  English and in the website's own language(s), and the first page of Google results
 #  is kept. A website with results ON the website has overdose pages; the links show what.
 #
-#  It shows how the toolkit can answer a different question with one new word list.
+#  It shows how the toolkit can answer a different question with one new list of search terms.
 #  It is separate from the main search (script 5):
-#    * its own word list:   overdose_search_terms.csv        (in this folder)
+#    * its own list of search terms:   overdose_search_terms.csv        (in this folder)
 #    * its own corrections: overdose_site_corrections.csv    (in this folder; wrong ministry addresses)
 #    * its own saved replies (saved_search_replies/<update>_overdose), so nothing from the
 #      2026 search is changed or overwritten
@@ -387,7 +387,7 @@ if (DRY_RUN) {
     "",
     "Websites tab: one row per website. 'Yes' = Google found at least one page ON the website with an overdose word.",
     "  'None found' does not prove the website has nothing: Google may not show it, or the words in that language may differ.",
-    "  Translations marked 'AI translation - check' in the word list have not been checked by a speaker of the language.",
+    "  Translations marked 'AI translation - check' in the list of search terms have not been checked by a speaker of the language.",
     "Pages tab: every page found, for checking. Fill in 'Relevant? (Y/N)'.",
     "Notes: corrections to ministry addresses are in examples/overdose-check-2026/overdose_site_corrections.csv.",
     "The results are also written into the country overdose map (MAP_FILE), in its added columns (Ministry check: ... and Figures: ...)."),

@@ -1,0 +1,34 @@
+AI SCREENING RULES (stage 4)                                                  3 Nov 2026
+=========================================================================================
+Used in 2026 to pre-sort "All countries search 2026 - results.xlsx". The AI only SUGGESTS;
+a person makes every decision in the Relevant? (Y/N) column.
+
+1. KEYWORD GROUP (by computer, from the title and Google's preview)
+   Both          a prison word AND a health word
+   One word      prison word on a health website, or health word on a justice/prison website
+                 (the website supplies the other half)
+   Neither       no prison or health word
+   Prison words: prison, jail, detention, custody, incarcerated, correctional, penitentiary,
+   inmate, detainee, people deprived of liberty (and translations).
+   Health words: HIV, hepatitis/HCV/HBV, TB, STI, syphilis, drug use, injecting, opioid
+   substitution/OAT/OST/methadone/buprenorphine, needle and syringe programme, naloxone,
+   overdose, harm reduction (and translations).
+
+2. ENGLISH PREVIEW
+   Any row whose title or preview Google did not show in English gets an English translation
+   of title + preview in "Preview in English", starting "[AI translation]". This applies even
+   when the search itself was in English.
+
+3. AI SUGGESTION  (column "AI suggests (Y / M / N)", plus a short reason and topics)
+   Y  about people in prison or detention AND one of: HIV, hepatitis, TB, STI, drug use,
+      OAT, needle/syringe programmes, naloxone; OR prison health data/statistics.
+   M  general prison health, prison mental health, COVID or other outbreaks in prisons,
+      lists or pages that may link to such documents, or unclear.
+   N  word coincidence or off-topic: penalties ("punishable by imprisonment"), drug
+      seizures and trafficking cases, court news, political prisoners, job adverts, tenders,
+      menus, staff recruitment medicals.
+   Topics: HIV, HCV, HBV, BBV, TB, STI, Drugs, OAT, NSP, Naloxone, MH, Other.
+
+4. HOW A PERSON SCREENS
+   Filter to Y first, then M. Open the link. Mark Relevant? Y/N. Spot-check some N rows.
+   Labels: say "AI translation" / "Checked (AI, ...)" - not the name of a specific AI tool.

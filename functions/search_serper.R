@@ -1,8 +1,8 @@
 # =============================================================================
 # search_serper.R  -  sending searches to Serper (the Google search service we pay for)
 #
-#   search_site(site, words, start, country, lang)   Tom's TASK 2: one page of results
-#   run_searches(searches, depth, max_credits)       Tom's TASK 3: many searches, many pages
+#   search_site(site, words, start, country, lang)   one page of results
+#   run_searches(searches, depth, max_credits)       many searches, many pages
 #
 # Credits: 1 page of 10 results = 1 Serper credit.
 # Saving credits: every reply is saved in saved_search_replies/. Before asking Serper,
@@ -32,7 +32,7 @@ saved_reply_path <- function(site, words, start, country, lang) {
 # One page of Google results for 'words' on one website.
 #   site     e.g. "health.govt.nz" (a section is allowed: "gov.br/senappen");
 #            "" searches the whole web (used by Step C of the full recall test)
-#   words    the search words, WITHOUT site: (it is added here)
+#   words    the search terms, WITHOUT site: (it is added here)
 #   start    rank of the first result wanted: 1, 11, 21 ... 91
 #   country  2-letter country code for Google, e.g. "nz" (optional)
 #   lang     language of the search, e.g. "en", "zh-tw" (optional)

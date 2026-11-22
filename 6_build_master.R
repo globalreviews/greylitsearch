@@ -9,8 +9,10 @@
 #    - where this update started (Step 1 in 2026, else the previous master file)
 #    - the full recall test (script 4): which known documents were found again, moved to
 #      another website, not found, or replaced by a newer edition
-#    - the results spreadsheet of script 5: every result marked Y in 'Relevant? (Y/N)'
-#      (the copy sorted by AI if there is one)
+#    - the results spreadsheet of script 5: every result a person marked Y in 'Relevant? (Y/N)'
+#      (the copy sorted by AI if there is one). With INCLUDE_AI_YES <- TRUE, results the AI
+#      suggested Y that no person has decided on yet are added too, with the Status
+#      "New (AI suggested, not checked)". A person's N always wins: those rows are left out.
 #    - numbers taken from the documents (Extracted_stats_<name>.csv), only if someone made that
 #      file: it is not one of the standard steps, and the Stats tab is only added when it has rows
 #
@@ -23,6 +25,11 @@
 # =============================================================================
 
 source("functions/0_load_all.R")
+
+# ---------------- SETTINGS ----------------
+INCLUDE_AI_YES <- TRUE   # TRUE = also add results the AI suggested Y that no person has marked yet,
+                         #        labelled "New (AI suggested, not checked)"; FALSE = a person's Y only
+# ------------------------------------------
 
 NEW_MASTER   <- file.path(STEP4_FOLDER, paste0("Master_", UPDATE_NAME, ".xlsx"))
 RECALL_FILE  <- file.path(STEP3_FOLDER, "2_Full recall test", "for script 6 - no need to open", "LATEST_results_all_steps.csv")
@@ -40,7 +47,7 @@ website_of   <- function(link) {            # the listed website a link is on, e
 
 # ---- 1. Websites -------------------------------------------------------------------------
 if (starts_from_master()) {
-  websites <- read_master_tab("Websites")            # the previous list, as it was
+  websites <- fill_website_blanks(read_master_tab("Websites"))   # the previous list; blank cells filled in
 } else {
   first_listed <- ifelse(sites$`In original 2023-24 search?` %in% c("Yes", "Screened 2023 only") |
                          sites$Country == "Global / regional", "2023-24", update_name)
@@ -51,6 +58,26 @@ if (starts_from_master()) {
 }
 websites <- websites[, WEBSITE_COLUMNS]
 
+# The search used on each website, and a link that runs it in Google. Long searches are run in
+# parts (one per line); 'Open in Google' runs the first part. Rebuilt each time from the lists.
+search_strings <- read_search_strings()
+websites$`Search used on this website (copy into Google)` <- vapply(seq_len(nrow(websites)), function(i) {
+  site <- trimws(websites$Website[i])
+  if (!grepl(".", site, fixed = TRUE)) return("")
+  s <- method_searches_for_site(site, websites$Type[i], language_codes_in(websites$Language[i]),
+                                paste0("site", i), search_strings)$searches
+  if (nrow(s) == 0) return("")
+  paste(unique(google_query(split_searches(s)$words, site)), collapse = "\n")
+}, character(1))
+
+# Adds an 'Open in Google' column (a clickable link) right after the column that holds a search.
+with_google_link <- function(tab, search_col) {
+  if (!search_col %in% names(tab) || nrow(tab) == 0) return(tab)
+  pos  <- match(search_col, names(tab))
+  link <- google_link(sub("\n.*$", "", tab[[search_col]]))
+  cbind(tab[, seq_len(pos), drop = FALSE], `Open in Google` = link, tab[, -seq_len(pos), drop = FALSE])
+}
+
 
 # ---- 2. Documents: start from what was known ----------------------------------------------
 empty_documents <- function(n) {
@@ -58,12 +85,13 @@ empty_documents <- function(n) {
                 check.names = FALSE, stringsAsFactors = FALSE)
 }
 if (starts_from_master()) {
-  documents <- read_master_tab(DOCUMENTS_TAB)        # every row, whatever its status
+  documents <- fill_document_blanks(read_master_tab(DOCUMENTS_TAB))   # every row; a blank Status = Not checked
   for (col in setdiff(DOCUMENT_COLUMNS, names(documents))) documents[[col]] <- rep("", nrow(documents))
   documents <- documents[, DOCUMENT_COLUMNS]
   checkable <- documents$Status %in% RECALL_STATUSES   # these are looked for again this update
   documents$Status[checkable] <- STATUS_NOT_CHECKED
   documents$`Found by`[checkable] <- ""
+  documents$`Search that found it (copy into Google)`[checkable] <- ""
   documents$`Possibly outdated?`[checkable] <- ""
 } else {
   known <- known_documents(sites)
@@ -101,6 +129,7 @@ if (file.exists(RECALL_FILE)) {
 
     if (step_a || step_b || step_c1 || step_c2) {
       documents$Status[k] <- STATUS_FOUND
+      if ("Google search used" %in% names(recall)) documents$`Search that found it (copy into Google)`[k] <- recall$`Google search used`[i]
       documents$`Found by`[k] <- if (step_a) "Recall test: method search (Step A)" else
                                  if (step_b) "Recall test: narrowing words (Step B)" else
                                  if (step_c1) "Recall test: title search on its website (Step C1)" else
@@ -135,6 +164,7 @@ if (file.exists(RECALL_FILE)) {
       add$Link <- newer_link
       add$Status <- STATUS_NEW_EDITION
       add$`Found by` <- "Recall test: newer edition seen on the website"
+      add$`Search that found it (copy into Google)` <- ""
       add$`In the list before this update?` <- "N"
       add$`Possibly outdated?` <- ""
       add$`Known since` <- update_name
@@ -152,7 +182,7 @@ documents <- rbind(documents, new_editions[!new_editions$key %in% documents$key,
 
 
 # ---- 4. Documents: the new ones from the all-countries search (marked Y while screening) --
-screened <- read_screened_results()      # the rows marked Y in 'Relevant? (Y/N)'
+screened <- read_screened_results(include_ai = INCLUDE_AI_YES)   # marked Y (+ the AI's unchecked Ys)
 if (nrow(screened) > 0) {
   link    <- web_link(screened$Link)
   website <- vapply(link, website_of, character(1), USE.NAMES = FALSE)
@@ -181,19 +211,24 @@ if (nrow(screened) > 0) {
   new_docs <- empty_documents(n)
   new_docs$Country <- screened$Country; new_docs$Document <- title
   new_docs$Year <- screened$`Year (from title, link or snippet)`
-  new_docs$`What it is about` <- screened$`Topics (HIV / HCV / HBV / TB / IDU / OAT / NSP / naloxone ...)`
+  ai_topics <- if ("AI topics" %in% names(screened)) screened$`AI topics` else rep("", n)
+  new_docs$`What it is about` <- ifelse(nzchar(trimws(screened$Topics)), screened$Topics, ai_topics)   # the AI's topics if none were typed
   new_docs$Link <- link; new_docs$Website <- website
   new_docs$Organisation <- trimws(sub("\\s*\\(.*$", "", screened$Website))
-  new_docs$Status <- rep(STATUS_NEW, n)
-  new_docs$`Found by` <- rep("All-countries search (script 5) + screening", n)
+  by_ai <- screened$`Decided by` == "AI"
+  new_docs$Status <- ifelse(by_ai, STATUS_NEW_AI, STATUS_NEW)
+  new_docs$`Found by` <- ifelse(by_ai, "All-countries search (script 5) + AI suggestion (no person has checked it yet)",
+                                "All-countries search (script 5) + screening")
+  new_docs$`Search that found it (copy into Google)` <- screened$`Google search used (copy into Google)`
   new_docs$`In the list before this update?` <- rep("N", n)
   new_docs$`Known since` <- rep(update_name, n); new_docs$`Last checked` <- rep(update_name, n)
   new_docs$`PDF saved?` <- ifelse(nzchar(saved), "Y", "")
-  new_docs$Notes <- trimws(paste(screened$Notes, ifelse(nzchar(data_year), paste0("Year of data: ", data_year, "."), "")))
+  new_docs$Notes <- trimws(paste(ifelse(by_ai, "To check: the AI suggested this; mark Relevant? Y or N in the results spreadsheet.", ""),
+                                  screened$Notes, ifelse(nzchar(data_year), paste0("Year of data: ", data_year, "."), "")))
   new_docs$key <- key
   documents <- rbind(documents, new_docs)
-  cat(sprintf("Screening (%s): %d new document(s) added, %d already in the list.\n",
-              basename(SCREENING_FILE), n, n_known))
+  cat(sprintf("Screening (%s): %d new document(s) added (%d marked Y by a person, %d suggested by the AI and not checked yet), %d already in the list.\n",
+              basename(SCREENING_FILE), n, sum(!by_ai), sum(by_ai), n_known))
 } else {
   cat("No results marked Y yet in '", basename(SCREENING_FILE), "': no new documents added.\n", sep = "")
 }
@@ -217,6 +252,8 @@ documents$`Years old` <- ifelse(is.na(year_num), "", as.character(this_year - ye
 country_order <- unique(c(websites$Country, sort(unique(documents$Country))))
 documents <- documents[order(match(documents$Country, country_order), -ifelse(is.na(year_num), 0, year_num)), ]
 documents$key <- NULL
+documents <- with_google_link(documents, "Search that found it (copy into Google)")
+websites  <- with_google_link(websites, "Search used on this website (copy into Google)")
 if ("Country" %in% names(stats_tab) && nrow(stats_tab) > 0) {
   stats_tab <- stats_tab[order(match(stats_tab$Country, country_order)), ]
 }
@@ -242,7 +279,7 @@ if (file.exists(summary_file)) {
 }
 this_update <- data.frame(
   Update = update_name, `Master built on` = format(Sys.Date()), By = UPDATED_BY,
-  `Started from` = if (starts_from_master()) basename(START_FROM) else "Step 1 lists",
+  `Started from` = if (starts_from_master()) basename(START_FROM) else "the starting lists (step1)",
   `Websites to search` = sum(toupper(websites$`Search this website? (Y/N)`) != "N"),
   `Known documents checked` = sum(known_before & documents$`Last checked` == update_name),
   `Still online` = nrow(still_online), `No longer found` = nrow(no_longer),
@@ -264,8 +301,10 @@ readme <- c(
   "WEBSITES          One row per website. The code searches every website marked Y.",
   "                  To add one: add a row (Website = the address without https://, e.g. health.govt.nz).",
   "                  To stop searching one: set 'Search this website? (Y/N)' to N (keep the row as a record).",
-  "                  Type decides the words: prison / justice / correction websites get the health words, all",
-  "                  others the prison words. Language decides the extra local-language search.",
+  "                  Type decides the list of search terms (input_lists/website_types.csv). Language decides the extra",
+  "                  local-language search.",
+  "                  Search used on this website = exactly what is typed into Google (one line per part: long searches",
+  "                  are run in parts). Open in Google = click to run it (the first part). Both are rebuilt each time.",
   "",
   "ALL DOCUMENTS     One row per document ever found, sorted by country (coverage review order) and year.",
   "                  This is the list the code reads. Status says what happened to it in this update:",
@@ -274,11 +313,14 @@ readme <- c(
   paste0("                    ", STATUS_NOT_FOUND, " - not found (removed, or no longer indexed by Google)"),
   paste0("                    ", STATUS_REPLACED, " - a newer edition was seen; it has its own row"),
   paste0("                    ", STATUS_NEW_EDITION, " - a newer edition of a known document"),
-  paste0("                    ", STATUS_NEW, " - a new document from this update's all-countries search"),
+  paste0("                    ", STATUS_NEW, " - a new document from this update's all-countries search, marked Y by a person"),
+  paste0("                    ", STATUS_NEW_AI, " - the AI suggested it and no person has checked it yet:"),
+  "                      mark Relevant? Y or N in the results spreadsheet and run 6_build_master.R again",
   paste0("                    ", STATUS_NOT_CHECKED, " - not looked for in this update"),
   paste0("                    ", STATUS_NO_SITE),
   paste0("                  The next recall test looks for: ", paste(RECALL_STATUSES, collapse = ", "), "."),
   "                  Found by = how this update found it.  In the list before this update? = N for documents new this time.",
+  "                  Search that found it = the Google search that found it this update; Open in Google = click to run it.",
   "                  Possibly outdated? = Yes (newer edition found), Likely (5+ years old and not found), Check (one sign only).",
   "",
   "STILL ONLINE      Reading view: known documents found again this update (or moved, or replaced), with their age.",
@@ -307,6 +349,12 @@ add_tab <- function(name, tab) {
   openxlsx::writeData(wb, name, tab, headerStyle = heading, withFilter = TRUE)
   openxlsx::freezePane(wb, name, firstRow = TRUE)
   openxlsx::setColWidths(wb, name, cols = seq_len(ncol(tab)), widths = column_widths(tab))
+  for (j in which(names(tab) == "Open in Google")) {         # clickable links
+    for (r in which(grepl("^https?://", tab[[j]]))) {
+      u <- tab[[j]][r]; names(u) <- "Open in Google"; class(u) <- "hyperlink"
+      openxlsx::writeData(wb, name, u, startCol = j, startRow = r + 1)
+    }
+  }
 }
 openxlsx::addWorksheet(wb, "README")
 openxlsx::writeData(wb, "README", data.frame(x = readme), colNames = FALSE)

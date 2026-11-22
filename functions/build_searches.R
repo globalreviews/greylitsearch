@@ -1,22 +1,25 @@
 # =============================================================================
 # build_searches.R  -  turning term lists into the search strings sent to Serper
 #
-# The 2023-24 method, kept here:
+# The 2023-24 method, kept here: each website is searched with the words it does NOT already
+# cover. In our worked example (health in prisons):
 #   * a HEALTH website is searched with the PRISON words  (the site already covers health)
 #   * a PRISON website is searched with the HEALTH words  (the site already covers prisons)
-# The English word lists are in input_lists/english_search_terms.csv.
+# For another topic, set your own lists in english_search_terms.csv and website_types.csv.
+# The English search termss are in input_lists/english_search_terms.csv.
 # =============================================================================
 
-# Which word list does a site need? Read from input_lists/website_types.csv (added 5 Nov 2026):
-# each row says "a website whose Type contains <type_contains> gets the word list <word_list>".
+# Which list of search terms does a site need? Read from input_lists/website_types.csv (added 5 Nov 2026):
+# each row says "a website whose Type contains <type_contains> gets the list of search terms <word_list>".
 # The first matching row wins; the row with type_contains = * is for every other website.
-# The word list names must match the term_set names in english_search_terms.csv and
-# core_terms_to_translate.csv. Without the file, the 2026 rule is used: prison / justice sites
-# get the health words, every other site gets the prison ('carceral') words.
+# The names of the lists must match the term_set names in english_search_terms.csv and
+# core_terms_to_translate.csv. The file is required: it is where your project says which
+# kind of website gets which words.
 term_set_for_site <- function(site_type) {
   rules_file <- file.path(INPUT_FOLDER, "website_types.csv")
   if (!file.exists(rules_file)) {
-    return(ifelse(grepl("justice|correction|prison|penitent|bjs", tolower(site_type)), "health", "carceral"))
+    stop("input_lists/website_types.csv is missing. It says which list of search terms each type of website ",
+         "is searched with (see the technical report, Step 1).")
   }
   rules   <- read_csv_text(rules_file)
   rules   <- rules[nzchar(trimws(rules$type_contains)), , drop = FALSE]
@@ -29,7 +32,7 @@ term_set_for_site <- function(site_type) {
   }, character(1), USE.NAMES = FALSE)
 }
 
-# The English OR-list for a word list, e.g. "(prison OR criminal OR ... OR custody)".
+# The English OR-list for a list of search terms, e.g. "(prison OR criminal OR ... OR custody)".
 english_terms <- function(term_set) {
   terms <- read_csv_text(file.path(INPUT_FOLDER, "english_search_terms.csv"))
   terms$search_words[match(term_set, terms$term_set)]
@@ -125,14 +128,19 @@ COMMON_WORDS <- c(
   "page", "pages", "news", "noticias", "novini", "aktualno", "hirek", "public", "canonical", "view",
   "documents", "document", "data", "publications", "publication", "resources", "attachments", "static",
   "published", "article", "articles", "post", "posts", "node", "item", "detail", "details", "category",
-  # English filler words (and the topic words every page has anyway)
+  # English filler words
   "the", "and", "for", "with", "from", "that", "this", "into", "about", "their", "have", "were", "will",
-  "over", "also", "after", "which", "under", "between", "through", "during", "prisoners", "prison",
-  "prisons", "inmates", "people", "report", "reports",
+  "over", "also", "after", "which", "under", "between", "through", "during", "people", "report", "reports",
   # more short filler words (titles are compared on words of 4+ letters)
   "than", "what", "when", "been", "they", "them", "such", "each", "both", "your", "year", "years",
   "more", "most", "some", "only", "html", "info", "home", "main", "gov"
 )
+# Plus the words every page on YOUR topic has anyway (e.g. "prison" in our worked example), from
+# input_lists/common_topic_words.csv. They are never used to pick out one document.
+TOPIC_WORDS_FILE <- file.path(INPUT_FOLDER, "common_topic_words.csv")
+if (file.exists(TOPIC_WORDS_FILE)) {
+  COMMON_WORDS <- c(COMMON_WORDS, tolower(trimws(read_csv_text(TOPIC_WORDS_FILE)$word)))
+}
 
 words_in <- function(text) {
   text <- clean_text(text)                                        # unreadable characters -> space

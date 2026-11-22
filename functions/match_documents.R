@@ -254,7 +254,7 @@ record_hits <- function(docs, results, step, which_docs, labels_for, links, text
     docs[[col("rank")]][k]  <- hit$rank
     docs[[col("link")]][k]  <- hit$link
     docs[[col("title")]][k] <- hit$title
-    docs[[col("lang")]][k]  <- if (grepl("shared", hit$label)) "English (prison AND health words)" else
+    docs[[col("lang")]][k]  <- if (grepl("shared", hit$label)) "English (both lists of search terms)" else
                                if (grepl("english", hit$label)) "English" else "local language"
     docs[[col("reply")]][k] <- hit$saved_reply_file
     docs[[col("query")]][k] <- google_query(hit$words %||% "", hit$site %||% "")
