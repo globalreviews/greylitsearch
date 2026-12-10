@@ -1,0 +1,21 @@
+AI SCREENING RULES (optional)
+=========================================================================================
+If you use an AI to pre-sort the results spreadsheet before screening, give it written rules
+like these, so that every result is sorted the same way. The AI only SUGGESTS: a person makes
+every decision in the Relevant? (Y/N) column. Replace the text in [brackets] with your topic.
+Our worked example's rules are in examples/prison-health-2026/input_lists/.
+
+1. ENGLISH PREVIEW
+   Any row whose title or preview is not in English gets an English translation of title +
+   preview in "Preview in English", starting "[AI translation]".
+
+2. AI SUGGESTION  (column "AI suggests (Y / M / N)", plus a short reason and topics)
+   Y  clearly about [your topic] AND [your setting or population].
+   M  possibly relevant, unclear, or a page that may link to such documents.
+   N  off-topic or a word coincidence: [the kinds of results that match your words but are
+      not what you want, e.g. job adverts, tenders, court news].
+   Topics: [a short list of topic labels to tag each result with].
+
+3. HOW A PERSON SCREENS
+   Filter to Y first, then M. Open the link. Mark Relevant? Y/N. Spot-check some N rows.
+   Label AI output as "AI translation" / "Checked (AI, ...)".
