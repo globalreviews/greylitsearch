@@ -374,6 +374,6 @@ if (saved) {
   cat(sprintf("\nSaved %s\n", normalizePath(NEW_MASTER)))
   cat(sprintf("  Websites: %d   All documents: %d   Still online: %d   No longer found: %d   New and updated: %d   Numbers: %d\n",
               nrow(websites), nrow(documents), nrow(still_online), nrow(no_longer), nrow(new_updated), nrow(stats_tab)))
-  print(table(documents$Status))
+  if (nrow(documents) > 0) print(table(documents$Status))
   cat("\nNext update: put this file's path in START_FROM (0_settings_for_this_update.R).\n")
 }

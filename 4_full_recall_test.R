@@ -61,6 +61,10 @@ sites <- read_site_list(include_global = TRUE)
 known   <- known_documents(sites, ONLY_COUNTRIES)
 docs    <- known$docs
 no_site <- known$no_site       # no link and no known website: cannot be searched for
+if (nrow(docs) == 0 && nrow(no_site) == 0) {   # added 14 Dec 2026
+  stop("There are no known documents in the All documents tab of your master file, so the recall test ",
+       "has nothing to check. That is fine for a first search: go on to 5_search_all_countries.R.", call. = FALSE)
+}
 
 
 # ---- 2. The words for Steps B and C ---------------------------------------------------------
